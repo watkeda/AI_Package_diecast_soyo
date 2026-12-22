@@ -1,0 +1,93 @@
+[
+  {
+    "id": 1,
+    "action": "フォルダ作成",
+    "parent_id": null,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 2,
+    "action": "ダイカスト用フォルダ作成",
+    "parent_id": 1,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 3,
+    "action": "PLC接続",
+    "parent_id": 2,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 4,
+    "action": "AC接続確認",
+    "parent_id": 3,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 5,
+    "action": "MLC接続",
+    "parent_id": 4,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 6,
+    "action": "CLC接続",
+    "parent_id": 5,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 7,
+    "action": "内面検査準備",
+    "parent_id": 6,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 8,
+    "action": "検査準備確認",
+    "parent_id": 7,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 9,
+    "action": "PLC検査トリガー待機",
+    "parent_id": 8,
+    "is_loop_start": true,
+    "is_loop_end": false
+  },
+  {
+    "id": 10,
+    "action": "ダミーノード",
+    "parent_id": 9,
+    "is_loop_start": false,
+    "is_loop_end": true
+  },
+  {
+    "id": 11,
+    "action": "MLC切断",
+    "parent_id": 10,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 12,
+    "action": "CLC切断",
+    "parent_id": 11,
+    "is_loop_start": false,
+    "is_loop_end": false
+  },
+  {
+    "id": 13,
+    "action": "PLC通信終了",
+    "parent_id": 12,
+    "is_loop_start": false,
+    "is_loop_end": false
+  }
+]

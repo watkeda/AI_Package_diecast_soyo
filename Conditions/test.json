@@ -1,0 +1,31 @@
+{
+  "カメラ解像度(x,y)": [
+    2048,
+    2048
+  ],
+  "gain": 0.0,
+  "exposure_time": 7000,
+  "white_balance_red": 1.95,
+  "white_balance_blue": 1.84,
+  "white_balance_green": 1.0,
+  "division_number": 6,
+  "format_status": 0,
+  "kernel_scores": [
+    1,
+    1,
+    1,
+    1
+  ],
+  "crop_mode": "ON",
+  "crop_x1": 630,
+  "crop_x2": 1530,
+  "crop_y1": 595,
+  "crop_y2": 1495,
+  "mask_mode": "OFF",
+  "mask_2_mode": "OFF",
+  "size_x": 389,
+  "t_high": 100.0,
+  "t_low": 80.0,
+  "t_area": 100.0,
+  "t_count": 0
+}
