@@ -54,12 +54,14 @@ from calc import Threshold
 from plc_comm_worker import PlcCommWorker
 from kvhostlink import get_word_byte_bit, set_word_byte_bit
 import sounddevice as sd
+from prominence import prominence_scores
+from prominence_window import ProminenceWindow
 
 # global変数
 
 
 num = 5
-rows = 4
+rows = 5  # 閾値上/下/許容面積/許容個数/突出閾値
 
 
 main_title = "ダイカスト検査"
@@ -2105,6 +2107,14 @@ class UI:
             "", 16, "bold"), justify="right", validate="key", textvariable=self.spin_var_count)
         self.spinbox_number.grid(row=3, column=1, padx=5, pady=5, sticky="ew")
 
+        # 突出閾値（最大値-中央値。0で無効）
+        self.prominence_label = tk.Label(score_frame, text="突出閾値", font=("Arial", 13, "bold"), bg="#EBEBEB")
+        self.prominence_label.grid(row=4, column=0, padx=5, pady=5, sticky="ew")
+        self.spin_var_prominence = tk.DoubleVar(value=0)
+        self.spinbox_prominence = tk.Spinbox(score_frame, from_=0, to=1000, increment=0.01, width=5, font=(
+            "", 16, "bold"), justify="right", validate="key", textvariable=self.spin_var_prominence)
+        self.spinbox_prominence.grid(row=4, column=1, padx=5, pady=5, sticky="ew")
+
         self.get_entry_score(self.spin_var_high, self.spin_var_low, self.spin_var_area, self.spin_var_count)
 
         # 検査モード反映ボタン
@@ -3108,7 +3118,7 @@ class UI:
 
 
     # 設定異常値入手
-    def get_entry_score(self, entry_top, entry_low, area_entry, number_entry):
+    def get_entry_score(self, entry_top, entry_low, area_entry, number_entry, prominence_entry=None):
         # self.score = self.score_entry.get()
         t_high = entry_top.get()
         if t_high == "":  # 入力が空の場合
@@ -3137,6 +3147,17 @@ class UI:
             except ValueError:  # 数値に変換できない場合
                 messagebox.showerror("エラー", "正しい数値を入力してください")
 
+        # 突出閾値（引数優先、無ければデバッグ画面のスピン、どちらも無ければ0=無効）
+        try:
+            if prominence_entry is not None:
+                self.t_prominence = float(prominence_entry.get())
+            elif hasattr(self, "spin_var_prominence"):
+                self.t_prominence = float(self.spin_var_prominence.get())
+            else:
+                self.t_prominence = 0.0
+        except Exception:
+            self.t_prominence = 0.0
+
         number = number_entry.get()
         if number == "":  # 入力が空の場合
             messagebox.showerror("エラー", "許容個数を設定してください")
@@ -3161,7 +3182,8 @@ class UI:
             self.t_high,
             self.t_low,
             self.t_area,
-            self.t_count
+            self.t_count,
+            getattr(self, "t_prominence", 0.0)
         ]
 
         # どの検査に反映するか選ぶポップアップ
@@ -3347,6 +3369,7 @@ class UI:
         map_for_score[:, w - x_margin:] = 0
 
         self.masked_map_max_score = map_for_score.max()
+        self.calc_prominence(map_for_score)
 
 
         binmask_u8 = binmask * 255
@@ -3390,6 +3413,17 @@ class UI:
         print(f"判定時間ー合計: {detec_time:.3f} 秒")
                
     
+    def calc_prominence(self, score_map):
+        """突出度（最大値-中央値）を計算して self.prominence に入れる。"""
+        a = np.asarray(score_map, dtype=np.float64)
+        vals = a[a > 0] if np.any(a > 0) else a
+        self.prominence = prominence_scores(vals)["prominence"]
+        return self.prominence
+
+    def is_prominence_check(self):
+        t = getattr(self, "t_prominence", 0.0) or 0.0
+        return t > 0 and getattr(self, "prominence", 0.0) >= t
+
     def judge(self):
 
         self.result = None
@@ -3421,7 +3455,7 @@ class UI:
             # スコア表示
             self.max_area = max(self.areas) if self.areas else "ー"
             self.result_score_label.config(
-                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}",
+                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, "prominence", 0.0):.2f}",
                 font=("Arial", 16), fg="red"
             )
 
@@ -3440,11 +3474,11 @@ class UI:
             result_pil.save(result_path)
             original_pil.save(orig_path)
 
-        elif self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count:
+        elif self.is_prominence_check() or (self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count):
             # スコア表示
             self.max_area = max(self.areas) if self.areas else "ー"
             self.result_score_label.config(
-                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}",
+                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, "prominence", 0.0):.2f}",
                 font=("Arial", 16), fg="orange"
             )
 
@@ -3466,7 +3500,7 @@ class UI:
         else:
             self.max_area = max(self.areas) if self.areas else "ー"
             self.result_score_label.config(
-                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}",
+                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, "prominence", 0.0):.2f}",
                 font=("Arial", 16), fg="#499827"
             )
 
@@ -3825,7 +3859,8 @@ class UI:
         "t_high": self.t_high,
             "t_low": self.t_low,
             "t_area": self.t_area,
-            "t_count": self.t_count
+            "t_count": self.t_count,
+        "t_prominence": getattr(self, "t_prominence", 0.0)
         }
 
         file_path = filedialog.asksaveasfilename(
@@ -6329,7 +6364,7 @@ class UI:
         try:
             size = self.get_inspection_size(id)
             
-            self.get_entry_score(self.setting.inspection_var[id][0],self.setting.inspection_var[id][1],self.setting.inspection_var[id][2],self.setting.inspection_var[id][3])
+            self.get_entry_score(self.setting.inspection_var[id][0],self.setting.inspection_var[id][1],self.setting.inspection_var[id][2],self.setting.inspection_var[id][3],self.setting.inspection_var[id][4] if len(self.setting.inspection_var[id]) > 4 else None)
             self.patchcore_detection.run_anomaly_detection_diecast(img,self.patchcore_detection.test_model_path[id],self.patchcore_detection.test_features_path[id],id,size,self.t_low)
 
             map = self.patchcore_detection.thresholded_map
@@ -6399,6 +6434,7 @@ class UI:
 
             
             self.masked_map_max_score = masked_map.max()
+            self.calc_prominence(masked_map)
 
             binmask_u8 = binmask * 255
             num, labels, stats, _ = cv2.connectedComponentsWithStats(binmask_u8, connectivity=8)
@@ -6428,7 +6464,7 @@ class UI:
             if self.t_high <= self.masked_map_max_score:
                 self.result_inspection_1[id] = "NG"
 
-            elif self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count:
+            elif self.is_prominence_check() or (self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count):
                 self.result_inspection_1[id] = "CHECK"
 
             else:
@@ -7243,7 +7279,7 @@ class UI:
             img_re = cv2.resize(img_bgr,size)
             
 
-        self.get_entry_score(self.setting.inspection_var[3][0],self.setting.inspection_var[3][1],self.setting.inspection_var[3][2], self.setting.inspection_var[3][3])
+        self.get_entry_score(self.setting.inspection_var[3][0],self.setting.inspection_var[3][1],self.setting.inspection_var[3][2],self.setting.inspection_var[3][3],self.setting.inspection_var[3][4] if len(self.setting.inspection_var[3]) > 4 else None)
 
         # cv2.imwrite("/home/soyo/Pictures/20261104_debug/04_wire_inspection_img_processed.png", img_re)
     
@@ -7255,6 +7291,7 @@ class UI:
                 binmask = (map > 0).astype(np.uint8) 
                 
                 self.masked_map_max_score = masked_map.max()
+                self.calc_prominence(masked_map)
 
                 binmask_u8 = binmask * 255
                 num, labels, stats, _ = cv2.connectedComponentsWithStats(binmask_u8, connectivity=8)
@@ -7282,7 +7319,7 @@ class UI:
                 if self.t_high <= self.masked_map_max_score:
                     self.result_inspection_2[0] = "NG"
 
-                elif self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count:
+                elif self.is_prominence_check() or (self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count):
                     self.result_inspection_2[0] = "CHECK"
                     
                 else:
@@ -7426,7 +7463,7 @@ class UI:
             
 
 
-        self.get_entry_score(self.setting.inspection_var[4][0], self.setting.inspection_var[4][1], self.setting.inspection_var[4][2], self.setting.inspection_var[4][3])
+        self.get_entry_score(self.setting.inspection_var[4][0],self.setting.inspection_var[4][1],self.setting.inspection_var[4][2],self.setting.inspection_var[4][3],self.setting.inspection_var[4][4] if len(self.setting.inspection_var[4]) > 4 else None)
         
         
         if  not self.loop_stop:
@@ -7438,6 +7475,7 @@ class UI:
                 binmask = (map > 0).astype(np.uint8) 
                 
                 self.masked_map_max_score = masked_map.max()
+                self.calc_prominence(masked_map)
 
                 binmask_u8 = binmask * 255
                 num, labels, stats, _ = cv2.connectedComponentsWithStats(binmask_u8, connectivity=8)
@@ -7467,7 +7505,7 @@ class UI:
                 if self.t_high <= self.masked_map_max_score:
                     self.result_inspection_2[1] = "NG"
 
-                elif self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count:
+                elif self.is_prominence_check() or (self.t_low <= self.masked_map_max_score < self.t_high and self.t_count < self.anomaly_count):
                     self.result_inspection_2[1] = "CHECK"
                     
                 else:
@@ -8090,7 +8128,7 @@ class Setting:
 
         self.setting_ui = tk.Toplevel(parent)
         self.setting_ui.title("検査条件設定")
-        self.setting_ui.geometry(f"{num*250}x360+100+100")
+        self.setting_ui.geometry(f"{num*250+170}x430+100+100")
         self.setting_ui.protocol("WM_DELETE_WINDOW", self.on_close)
         self.setting_ui.lift()
         self.setting_ui.focus_force()
@@ -8137,7 +8175,16 @@ class Setting:
                           font=("Arial",15,"bold"),width = 150,
                    image=self.main_app.icon_detail_tk,compound="left",command=self.main_app.detail_set_inspection).grid(row=2,column=0,padx=10,pady=5)
 
-        self.setting_all_frame.grid_rowconfigure(3, weight=1) 
+        ctk.CTkButton(self.setting_all_frame, text="突出度比較",fg_color="#D3D3D3",
+                          hover_color="#A9A9A9",
+                          border_color="#9C9C9C",
+                          border_width=1,
+                          text_color="black",
+                          corner_radius=6,
+                          font=("Arial",15,"bold"),height=50,width = 150,
+                   command=self.open_prominence_window).grid(row=3,column=0,padx=10,pady=5)
+
+        self.setting_all_frame.grid_rowconfigure(4, weight=1)
 
         ctk.CTkButton(self.setting_all_frame, text="セット保存",fg_color="#EBEBEB",
                           hover_color="#A9A9A9",
@@ -8146,7 +8193,7 @@ class Setting:
                           text_color="black",
                           corner_radius=6,
                           font=("Arial",15,"bold"),height=50,width = 150,
-                   image=self.main_app.icon_write_all_set_tk,compound="left",command=self.main_app.write_all_set).grid(row=4,column=0,padx=5,pady=10)
+                   image=self.main_app.icon_write_all_set_tk,compound="left",command=self.main_app.write_all_set).grid(row=5,column=0,padx=5,pady=10)
 
 
 
@@ -8156,7 +8203,7 @@ class Setting:
         if not hasattr(self, "inspection_var"):
             self.inspection_var = [
                 [
-                    tk.DoubleVar(value=100.0) if j < 3 else tk.IntVar(value=0)
+                    tk.DoubleVar(value=0.0) if j == 4 else (tk.DoubleVar(value=100.0) if j < 3 else tk.IntVar(value=0))
                     for j in range(rows)
                 ]
                 for _ in range(num)
@@ -8184,6 +8231,8 @@ class Setting:
         label_p_nop.grid(row=5,column=0,padx=3,pady=14,sticky="ew")
         label_p_area = tk.Label(name_frame,text="許容個数",font=("Arial",14,"bold"),bg="gray",fg="white")
         label_p_area.grid(row=6,column=0,padx=3,pady=14,sticky="ew")
+        label_prominence = tk.Label(name_frame,text="突出閾値",font=("Arial",14,"bold"),bg="gray",fg="white")
+        label_prominence.grid(row=7,column=0,padx=3,pady=14,sticky="ew")
         
 
 
@@ -8258,7 +8307,7 @@ class Setting:
 
             for j in range(rows):
                 var = self.inspection_var[i][j]
-                if j < 2:
+                if j < 2 or j == 4:
                     var_box = tk.Spinbox(
                         each_frame,
                         from_=0, to=1000, increment=0.01, width=5, font=("", 20, "bold"), justify="right", validate="key",
@@ -8283,6 +8332,15 @@ class Setting:
 
                 var_box.bind("<Button-1>", self.main_app.open_pad)
 
+
+    def open_prominence_window(self):
+        """突出度比較ウィンドウを開く（ロット別グラフ）。"""
+        if not hasattr(self, "prominence_window") or \
+                not self.prominence_window.win.winfo_exists():
+            self.prominence_window = ProminenceWindow(self.setting_ui, self.main_app)
+        else:
+            self.prominence_window.win.lift()
+            self.prominence_window.win.focus_force()
 
     def apply_threshold_values(self, target_i, values):
         if not hasattr(self, "inspection_var"):
