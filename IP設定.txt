@@ -1,0 +1,22 @@
+IP書き換え
+
+sudo ip addr add 192.168.1.50/24 dev enp1s0
+
+確認
+ip addr show enp1s0
+
+PCのIPをカメラに合わせて接続
+→sudo ip addr add 192.168.1.51/24 dev enp1s0
+ sudo ip link set enp1s0 up
+ 
+任意のIPにカメラを設定
+→pylonviewer
+
+
+PCのも同一のIPに設定する
+
+永続固定
+sudo nmcli connection modify enp1s0 ipv4.addresses 192.168.1.51/24
+sudo nmcli connection modify enp1s0 ipv4.method manual
+sudo nmcli connection modify enp1s0 ipv4.never-default yes
+sudo nmcli connection up enp1s0
