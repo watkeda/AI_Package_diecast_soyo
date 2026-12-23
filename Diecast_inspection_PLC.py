@@ -9,13 +9,20 @@
 # 20261112
 # ネジ部にコントラストをかけるよう変更
 
-# 20261222
-# 突出度判定を追加（ロットばらつき対策）
-# ・突出度＝異常マップの最大値−中央値。突出度≧突出閾値のときCHECK（検証段階のためNGにはしない）
-# ・突出閾値は検査条件設定（各検査）とデバッグ画面に追加。0で無効＝従来判定のみ
-# ・検査条件設定に「突出度比較」ボタンを追加。ロットごとの画像フォルダを選び、
-#   最大スコアと突出度を1つのグラフで比較できる（prominence_window.py）
-# ・突出度計算は prominence.py、グラフ描画は lot_graph.py を新規追加
+# 20261223------------------------------------------
+# set設定値変更ウィンドウ内
+# 異常値比較、異常値突出部の評価（仮）
+
+# 検査４　マスク方式変更
+# 輪郭が途切れないよう、最初に大きくつなげる方法
+
+# 検査１　edgeマスク割合を変更
+# ネジ上端の余分なNGが多いため
+
+# 検査４，５　端は黒背景と金属の境界で異常値が跳ねやすいため評価から外す
+# 結線側・嵌合側の判定に、検査1〜3と同様の端マスク（四隅無視）を追加
+# ・左右上下3%の異常値を評価から外す。比率は各判定部分に
+#   検査ごとの固定値（edge_ratio_x / edge_ratio_y）として記載
 
 import cv2
 import numpy as np
@@ -64,6 +71,7 @@ from kvhostlink import get_word_byte_bit, set_word_byte_bit
 import sounddevice as sd
 from prominence import prominence_scores
 from prominence_window import ProminenceWindow
+from shell_mask import make_shell_circle_mask
 
 # global変数
 
@@ -3463,7 +3471,7 @@ class UI:
             # スコア表示
             self.max_area = max(self.areas) if self.areas else "ー"
             self.result_score_label.config(
-                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, "prominence", 0.0):.2f}",
+                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, 'prominence', 0.0):.2f}",
                 font=("Arial", 16), fg="red"
             )
 
@@ -3486,7 +3494,7 @@ class UI:
             # スコア表示
             self.max_area = max(self.areas) if self.areas else "ー"
             self.result_score_label.config(
-                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, "prominence", 0.0):.2f}",
+                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, 'prominence', 0.0):.2f}",
                 font=("Arial", 16), fg="orange"
             )
 
@@ -3508,7 +3516,7 @@ class UI:
         else:
             self.max_area = max(self.areas) if self.areas else "ー"
             self.result_score_label.config(
-                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, "prominence", 0.0):.2f}",
+                text=f"最大スコア：{self.masked_map_max_score:.2f}\n最大超過面積：{self.max_area}\n面積超過個数：{self.anomaly_count}\n突出度：{getattr(self, 'prominence', 0.0):.2f}",
                 font=("Arial", 16), fg="#499827"
             )
 
@@ -6412,8 +6420,16 @@ class UI:
             ########################################
             h, w = binmask.shape[:2]
 
-            edge_ratio_x = 0.01
-            edge_ratio_y = 0.035
+            # 端マスク割合は検査ごとに固定値（ここを直接書き換えて調整）
+            if id == 0:      # 検査1 側面
+                edge_ratio_x = 0.02
+                edge_ratio_y = 0.07
+            elif id == 1:    # 検査2 切り欠き
+                edge_ratio_x = 0.02
+                edge_ratio_y = 0.07
+            else:            # 検査3 内面エッジ
+                edge_ratio_x = 0.02
+                edge_ratio_y = 0.07
 
             x_margin = int(w * edge_ratio_x)
             y_margin = int(h * edge_ratio_y)
@@ -7232,40 +7248,47 @@ class UI:
         size = self.get_inspection_size(3)
 
         try:
+            # shell_mask.pyを導入
+            # シェル部分だけの円形マスク（shell_mask.py）
+            # debug_prefix を付けると確認用画像を書き出す。不要になったら外す
+            mask_outline, cx_wire, cy_wire, _r_wire = make_shell_circle_mask(
+                img_bgr,
+                debug_prefix="/home/soyo/Pictures/20261104_debug/04_wire",
+            )
 
-            img_gray = cv2.cvtColor(img_med,cv2.COLOR_BGR2GRAY)
+            # img_gray = cv2.cvtColor(img_med,cv2.COLOR_BGR2GRAY)
         
-            _, binary = cv2.threshold(img_gray, 50, 255, cv2.THRESH_BINARY_INV)
+            # _, binary = cv2.threshold(img_gray, 50, 255, cv2.THRESH_BINARY_INV)
 
-            # # マスク用処理で途切れるので膨張を追加
-            # kernel = np.ones((5,5), np.uint8)
-            # dia = cv2.dilate(binary, kernel, literations=1)
-            # cv2.imwrite("/home/soyo/Pictures/20261104_debug/04_wire_dialate.png", dia)
+            # # # マスク用処理で途切れるので膨張を追加
+            # # kernel = np.ones((5,5), np.uint8)
+            # # dia = cv2.dilate(binary, kernel, literations=1)
+            # # cv2.imwrite("/home/soyo/Pictures/20261104_debug/04_wire_dialate.png", dia)
 
-            # contours,_ = cv2.findContours(dia, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
-            contours,_ = cv2.findContours(binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+            # # contours,_ = cv2.findContours(dia, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
+            # contours,_ = cv2.findContours(binary, cv2.RETR_TREE, cv2.CHAIN_APPROX_SIMPLE)
 
-            # 半径つきでリスト化
-            contour_infos = []
+            # # 半径つきでリスト化
+            # contour_infos = []
 
-            for cnt in contours:
-                (x, y), r = cv2.minEnclosingCircle(cnt)
-                contour_infos.append((cnt, x, y, r))
+            # for cnt in contours:
+            #     (x, y), r = cv2.minEnclosingCircle(cnt)
+            #     contour_infos.append((cnt, x, y, r))
 
-            # 半径が大きい順に並べる
-            contour_infos.sort(key=lambda v: v[3], reverse=True)
+            # # 半径が大きい順に並べる
+            # contour_infos.sort(key=lambda v: v[3], reverse=True)
 
-            cnt1, x1, y1, r1 = contour_infos[1]
+            # cnt1, x1, y1, r1 = contour_infos[1]
 
-            cx_wire, cy_wire = int(x1), int(y1)
+            # cx_wire, cy_wire = int(x1), int(y1)
 
-            mask_size = img.shape[:2]
+            # mask_size = img.shape[:2]
 
-            mask_outline = np.zeros(mask_size, dtype=np.uint8) 
+            # mask_outline = np.zeros(mask_size, dtype=np.uint8) 
 
-            # 一番大きい輪郭の中を白で塗る
-            cv2.drawContours(mask_outline, [cnt1], -1, 255, thickness=-1)
-            # cv2.imwrite("/home/soyo/Pictures/20261104_debug/04_wire_mask.png", mask_outline)
+            # # 一番大きい輪郭の中を白で塗る
+            # cv2.drawContours(mask_outline, [cnt1], -1, 255, thickness=-1)
+            # # cv2.imwrite("/home/soyo/Pictures/20261104_debug/04_wire_mask.png", mask_outline)
 
 
             # 元画像にandマスク適用：輪郭の外は黒になる
@@ -7296,8 +7319,31 @@ class UI:
             map = self.patchcore_detection.thresholded_map
             masked_map = self.patchcore_detection.anomaly_map_resized.copy()
             try:
-                binmask = (map > 0).astype(np.uint8) 
-                
+                binmask = (map > 0).astype(np.uint8)
+
+                ########################################
+                # 四隅無視（検査1〜3と同様の端マスク）
+                # 端は黒背景と金属の境界で異常値が跳ねやすいため評価から外す
+                # 比率は検査4 結線側の固定値（ここを直接書き換えて調整）
+                ########################################
+                h, w = binmask.shape[:2]
+                edge_ratio_x = 0.03
+                edge_ratio_y = 0.03
+                x_margin = int(w * edge_ratio_x)
+                y_margin = int(h * edge_ratio_y)
+                # 上
+                binmask[:y_margin, :] = 0
+                masked_map[:y_margin, :] = 0
+                # 下
+                binmask[h - y_margin:, :] = 0
+                masked_map[h - y_margin:, :] = 0
+                # 左
+                binmask[:, :x_margin] = 0
+                masked_map[:, :x_margin] = 0
+                # 右
+                binmask[:, w - x_margin:] = 0
+                masked_map[:, w - x_margin:] = 0
+
                 self.masked_map_max_score = masked_map.max()
                 self.calc_prominence(masked_map)
 
@@ -7480,8 +7526,31 @@ class UI:
             
                 map = self.patchcore_detection.thresholded_map
                 masked_map = self.patchcore_detection.anomaly_map_resized.copy()
-                binmask = (map > 0).astype(np.uint8) 
-                
+                binmask = (map > 0).astype(np.uint8)
+
+                ########################################
+                # 四隅無視（検査1〜3と同様の端マスク）
+                # 端は黒背景と金属の境界で異常値が跳ねやすいため評価から外す
+                # 比率は検査5 嵌合側の固定値（ここを直接書き換えて調整）
+                ########################################
+                h, w = binmask.shape[:2]
+                edge_ratio_x = 0.03
+                edge_ratio_y = 0.03
+                x_margin = int(w * edge_ratio_x)
+                y_margin = int(h * edge_ratio_y)
+                # 上
+                binmask[:y_margin, :] = 0
+                masked_map[:y_margin, :] = 0
+                # 下
+                binmask[h - y_margin:, :] = 0
+                masked_map[h - y_margin:, :] = 0
+                # 左
+                binmask[:, :x_margin] = 0
+                masked_map[:, :x_margin] = 0
+                # 右
+                binmask[:, w - x_margin:] = 0
+                masked_map[:, w - x_margin:] = 0
+
                 self.masked_map_max_score = masked_map.max()
                 self.calc_prominence(masked_map)
 
